@@ -10,6 +10,7 @@ r = redis.Redis(host='localhost', port=6379, decode_responses=True)
 metadata_key = "coden:queue:metadata"
 queue_key = "coden:queue"
 rooms_key_prefix = "coden:rooms"
+
 ROOM_STATUS_EMPTY = "EMPTY"
 
 async def addPlayer(player_id:str,player_score:float):

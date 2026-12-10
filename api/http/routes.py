@@ -2,7 +2,6 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from typing import Optional, List
 import bcrypt
-
 from core.database import get_db
 from models.domain import User, Problem
 from utils.general import generate_user_id,generate_problem_id,generate_jwt_token,decode_jwt_token
@@ -102,7 +101,7 @@ async def login(body: LoginRequest):
                 "userid":user_doc["user_id"],
                 "score":user_doc.get("score", 0.0)}
 
-    token = generate_jwt_token(payload)
+    token = generate_jwt_token(payload,expires_in_hours=30)
 
     return {
         "success": True,

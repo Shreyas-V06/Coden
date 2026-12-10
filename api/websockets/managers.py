@@ -25,12 +25,10 @@ class ConnectionManager:
                 pass
 
     def disconnect(self, player_id: str, websocket: WebSocket | None = None):
-        # BUG FIX: removed unused `room_id` param that was in the original signature
         if websocket is None or self.active_connections.get(player_id) == websocket:
             self.active_connections.pop(player_id, None)
 
     def has_active_connections(self, player_id: str) -> bool:
-        # BUG FIX: original used bare `player_id` which was out-of-scope; now takes it as param
         return player_id in self.active_connections
 
     async def notify(
