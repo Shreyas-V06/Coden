@@ -1,5 +1,7 @@
 from fastapi import WebSocket, status
-
+import asyncio
+from utils.rooms import room_timer
+import redis.asyncio as redis
 
 class ConnectionManager:
     def __init__(self):
@@ -75,10 +77,46 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+async def _listen_to_room(room_id: str, manager):
+        r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        channel = f"coden:rooms:{room_id}"
+        pubsub = r.pubsub()
+
+        try:
+            await pubsub.subscribe(channel)
+            print(f"Listening to room: {room_id}")
+            async for message in pubsub.listen():
+                if message["type"] != "message":
+                    continue
+                try:
+                    raw_data = message["data"]
+                    parsed_data = json.loads(s=raw_data)
+                    print(f"Room {room_id} received: {parsed_data}")
+
+                    await manager.notify_room(
+                        room_id=room_id,
+                        message=parsed_data
+                    )
+
+                except Exception as exc:
+                    print(f"listen_to_room error ({room_id}):", exc)
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception as exc:
+            print(f"Room listener failed ({room_id}):", exc)
+
+        finally:
+            await pubsub.unsubscribe(channel)
+            await pubsub.aclose()
+            print(f"Stopped listening to room: {room_id}")
 
 class GameManager:
     def __init__(self):
         self.connections: dict[str, dict[str, WebSocket]] = {}
+        self.room_listeners: dict[str, asyncio.Task] = {}
+        self.room_timers: dict[str, asyncio.Task] = {}
 
     async def connect(self, player_id: str, room_id: str, websocket: WebSocket):
         await websocket.accept()
@@ -100,6 +138,7 @@ class GameManager:
                 )
             except Exception:
                 pass
+            
 
     def disconnect(self, player_id: str, room_id: str, websocket: WebSocket | None = None):
         room = self.connections.get(room_id)
@@ -114,15 +153,6 @@ class GameManager:
             room.pop(player_id, None)
             if not room:
                 self.connections.pop(room_id, None)
-
-    def is_room_exists(self, room_id: str) -> bool:
-        return room_id in self.connections and bool(self.connections[room_id])
-
-    def is_player_in_room(self, player_id: str, room_id: str) -> bool:
-        room = self.connections.get(room_id)
-        if room is None:
-            return False
-        return player_id in room
 
     async def notify_room(
         self,
@@ -139,7 +169,67 @@ class GameManager:
                 await ws.send_json(data=message)
             except Exception:
                 self.disconnect(player_id=pid, room_id=room_id, websocket=ws)
+            
+    
+    def _cleanup_room_timer(self, room_id: str, task: asyncio.Task):
+        if self.room_timers.get(room_id) is task:
+            self.room_timers.pop(room_id, None)
 
+    def start_room_timer(self, room_id: str):
+        task = self.room_timers.get(room_id)
+
+        if task and not task.done():
+            return
+
+        task = asyncio.create_task(room_timer(room_id))
+        self.room_timers[room_id] = task
+
+        task.add_done_callback(
+            lambda t: self._cleanup_room_timer(room_id, t)
+        )
+
+    async def stop_room_timer(self, room_id: str):
+        task = self.room_timers.get(room_id)
+
+        if task is None:
+            return
+
+        task.cancel()
+
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    def _cleanup_room_listener(self, room_id: str, task: asyncio.Task):
+        if self.room_listeners.get(room_id) is task:
+            self.room_listeners.pop(room_id, None)
+
+    def start_room_listener(self, room_id: str):
+        task = self.room_listeners.get(room_id)
+        if task and not task.done():
+            return
+        task = asyncio.create_task(_listen_to_room(room_id,self))
+        self.room_listeners[room_id] = task
+
+        task.add_done_callback(
+            lambda t: self._cleanup_room_listener(room_id, t)
+        )
+
+    async def stop_room_listener(self, room_id: str):
+        task = self.room_listeners.get(room_id)
+
+        if task is None:
+            return
+
+        task.cancel()
+
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    
+    
     async def notify_player(self, player_id: str, room_id: str, message: dict):
      
         room = self.connections.get(room_id)
@@ -155,5 +245,45 @@ class GameManager:
         except Exception:
             self.disconnect(player_id=player_id, room_id=room_id, websocket=ws)
 
+    async def close_connection(self, player_id: str, room_id: str):
+        room = self.connections.get(room_id)
+        if not room:
+            return
 
+        ws = room.get(player_id)
+        if ws is None:
+            return
+
+        try:
+            await ws.close(
+                code=1000,
+                reason="Connection closed"
+            )
+        except Exception:
+            pass
+        finally:
+            self.disconnect(
+                player_id=player_id,
+                room_id=room_id,
+                websocket=ws
+            )
+    async def close_room(self, room_id: str):
+        room = self.connections.get(room_id)
+        if not room:
+            return
+
+        for pid, ws in list(room.items()):
+            try:
+                await ws.close(
+                    code=1000,
+                    reason="Connection closed via room"
+                )
+            except Exception:
+                pass
+            finally:
+                self.disconnect(
+                    player_id=pid,
+                    room_id=room_id,
+                    websocket=ws
+                )
 game_manager = GameManager()

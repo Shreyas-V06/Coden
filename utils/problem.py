@@ -30,5 +30,3 @@ async def get_problems_by_difficulty() -> list[str]:
     return problem_ids
 
 
-
-

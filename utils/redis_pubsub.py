@@ -1,7 +1,7 @@
 import redis.asyncio as redis
 import json 
 from api.websockets.managers import manager
-from utils.redis import createRoom
+from utils.redis_apis import createRoom
 from utils.general import generate_jwt_token
 
 r = redis.Redis(host='localhost', port=6379, decode_responses=True)
@@ -26,8 +26,8 @@ async def listen_to_matches():
                 player1_id=player1_id,
                 player2_id=player2_id,
                 room_id=room_details["room_id"],
-                player1_token=generate_jwt_token({"room_id":room_details["room_id"],"player_id":player1_id}),
-                player2_token=generate_jwt_token({"room_id":room_details["room_id"],"player_id":player2_id}),
+                player1_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player1_id}),
+                player2_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player2_id}),
             )
             
         except Exception as exc:
@@ -38,4 +38,42 @@ async def publish_match(matchup:dict):
     print("Match published : ",payload)
     await r.publish(channel="coden:matches", message=payload)
 
+async def publish_room_event(room_id:str,payload:dict):
+    event_payload = json.dumps(obj=payload)
+    print("payload to ",room_id,": ", event_payload ,"\n")
+    await r.publish(channel=f"coden:rooms:{room_id}", message=event_payload)
 
+
+async def listen_to_room(room_id: str, manager):
+    channel = f"coden:rooms:{room_id}"
+    pubsub = r.pubsub()
+
+    try:
+        await pubsub.subscribe(channel)
+        print(f"Listening to room: {room_id}")
+        async for message in pubsub.listen():
+            if message["type"] != "message":
+                continue
+            try:
+                raw_data = message["data"]
+                parsed_data = json.loads(s=raw_data)
+                print(f"Room {room_id} received: {parsed_data}")
+
+                await manager.notify_room(
+                    room_id=room_id,
+                    message=parsed_data
+                )
+
+            except Exception as exc:
+                print(f"listen_to_room error ({room_id}):", exc)
+
+    except asyncio.CancelledError:
+        raise
+
+    except Exception as exc:
+        print(f"Room listener failed ({room_id}):", exc)
+
+    finally:
+        await pubsub.unsubscribe(channel)
+        await pubsub.aclose()
+        print(f"Stopped listening to room: {room_id}")

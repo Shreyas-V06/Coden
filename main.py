@@ -5,7 +5,7 @@ from workers.matchmaker import matchmaker
 from utils.redis_pubsub import listen_to_matches  
 from api.websockets.routes import router as matchmaking_router
 from api.http.routes import router as http_router
-from utils.redis import clearMatchmakingQueue
+from utils.redis_apis import clearMatchmakingQueue
 from core.database import db_manager
 
 @asynccontextmanager

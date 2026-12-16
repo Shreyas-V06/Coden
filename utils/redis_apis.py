@@ -12,7 +12,11 @@ queue_key = "coden:queue"
 rooms_key_prefix = "coden:rooms"
 
 ROOM_STATUS_EMPTY = "EMPTY"
+ROOM_STATUS_WAITING = "WAITING"
+ROOM_STATUS_LIVE = "LIVE"
+ROOM_STATUS_COMPLETED = "COMPLETED"
 
+#MATCHAMKING QUEUE
 async def addPlayer(player_id:str,player_score:float):
     timestamp = int(time.time())
     player_metadata = {player_id:timestamp}
@@ -30,7 +34,7 @@ async def removePlayer(player_id:str):
 async def clearMatchmakingQueue():
     await r.delete(queue_key, metadata_key)
 
-
+#ROOM MANAGEMENT 
 async def createRoom(player1_id: str, player2_id: str) -> dict:
  
     room_id = generate_room_id()
@@ -53,6 +57,8 @@ async def createRoom(player1_id: str, player2_id: str) -> dict:
         "status": ROOM_STATUS_EMPTY,
         "player1": player1_id,
         "player2": player2_id,
+        player1_id:False,
+        player2_id:False,
         "ends_at": 0,          
         "scores": {
             player1_id: 0,
@@ -72,3 +78,21 @@ async def createRoom(player1_id: str, player2_id: str) -> dict:
         "player1_id": player1_id,
         "player2_id": player2_id,
     }
+
+async def getRoomDetails(room_id : str):
+    redis_key = f"{rooms_key_prefix}:{room_id}"
+    data = await r.get(redis_key)
+    if data is None:
+        return None
+    room_data = json.loads(data)
+    return room_data
+
+async def updateRoomDetails(room_id:str,updates:dict):
+    redis_key = f"{rooms_key_prefix}:{room_id}"
+    data = await r.get(redis_key)
+    if data is None:
+        return
+    room_data = json.loads(data)
+    room_data.update(updates)
+    await r.set(redis_key, json.dumps(room_data))
+    

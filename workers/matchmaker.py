@@ -1,4 +1,4 @@
-from utils.redis import r, metadata_key, queue_key
+from utils.redis_apis import r, metadata_key, queue_key
 from utils.redis_pubsub import publish_match
 import asyncio
 import time
