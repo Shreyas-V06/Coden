@@ -13,6 +13,8 @@ def create_redis_client() -> redis.Redis:
     return redis.from_url(
         REDIS_URL,
         decode_responses=True,
+        socket_timeout=None,
+        socket_connect_timeout=10,
         socket_keepalive=True,
         health_check_interval=30,
     )
