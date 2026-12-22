@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Coden Test Client</title>
+  <style>
+    body { font-family: monospace; max-width: 900px; margin: 20px auto; padding: 0 12px; }
+    section { border: 1px solid #999; padding: 12px; margin-bottom: 16px; }
+    h2, h3 { margin-top: 0; }
+    label { display: block; margin-top: 6px; }
+    input, select, textarea, button { font-family: monospace; font-size: 14px; margin-top: 4px; }
+    textarea { width: 100%; box-sizing: border-box; }
+    pre { background: #f4f4f4; padding: 8px; overflow-x: auto; max-height: 260px; white-space: pre-wrap; word-break: break-word; }
+    .hidden { display: none; }
+    .row { display: flex; gap: 24px; flex-wrap: wrap; }
+    .col { flex: 1; min-width: 260px; }
+    .problem { border: 1px solid #ccc; padding: 12px; margin-bottom: 8px; }
+    .problem-nav { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .problem-nav button.active { font-weight: bold; background: #222; color: #fff; }
+    .markdown-body pre { background: #f4f4f4; padding: 8px; overflow-x: auto; max-height: none; }
+    .markdown-body code { background: #f4f4f4; padding: 1px 4px; }
+    .markdown-body table { border-collapse: collapse; margin: 8px 0; }
+    .markdown-body th, .markdown-body td { border: 1px solid #ccc; padding: 4px 8px; }
+    .markdown-body blockquote { border-left: 3px solid #ccc; margin: 8px 0; padding-left: 10px; color: #555; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/python/python.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/clike/clike.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/javascript/javascript.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/closebrackets.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/matchbrackets.min.js"></script>
+  <style>
+    .CodeMirror { border: 1px solid #999; height: 280px; font-family: monospace; font-size: 14px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Coden Test Client</h1>
+
+  <section>
+    <label>
+      Backend Base URL:
+      <input id="backendUrl" type="text" value="http://localhost:8000" size="35" />
+    </label>
+    <div>Status: <strong id="globalStatus">Not logged in</strong></div>
+  </section>
+
+  <!-- AUTH -->
+  <section id="authSection">
+    <div class="row">
+      <div class="col">
+        <h2>Login</h2>
+        <form id="loginForm">
+          <label>Username: <input id="loginUsername" required /></label>
+          <label>Password: <input id="loginPassword" type="password" required /></label>
+          <button type="submit">Login</button>
+        </form>
+      </div>
+      <div class="col">
+        <h2>Register</h2>
+        <form id="registerForm">
+          <label>Username: <input id="regUsername" required /></label>
+          <label>Email: <input id="regEmail" type="email" required /></label>
+          <label>Password: <input id="regPassword" type="password" required /></label>
+          <button type="submit">Register</button>
+        </form>
+      </div>
+      <div class="col">
+        <h2>Admin Login</h2>
+        <form id="adminLoginForm">
+          <label>Username: <input id="adminUsername" required /></label>
+          <label>Password: <input id="adminPassword" type="password" required /></label>
+          <button type="submit">Admin Login</button>
+        </form>
+      </div>
+    </div>
+    <pre id="authOutput"></pre>
+  </section>
+
+  <!-- ADMIN PANEL -->
+  <section id="adminSection" class="hidden">
+    <h2>Admin Panel (Problems)</h2>
+    <p>
+      Admin: <strong id="adminUserLabel">-</strong>
+      <button type="button" id="adminRefreshBtn">Refresh Problems</button>
+      <button type="button" id="adminLogoutBtn">Logout</button>
+    </p>
+    <div id="adminProblemsList">No problems loaded.</div>
+    <hr />
+    <h3 id="adminFormTitle">Add Problem</h3>
+    <form id="adminProblemForm">
+      <input type="hidden" id="adminEditProblemId" />
+      <label>Difficulty:
+        <select id="adminDifficulty">
+          <option value="easy">easy</option>
+          <option value="medium">medium</option>
+          <option value="hard">hard</option>
+          <option value="expert">expert</option>
+        </select>
+      </label>
+      <label>Weight: <input id="adminWeight" type="number" step="0.1" value="1.0" required /></label>
+      <label>Problem Statement (Markdown):
+        <textarea id="adminStatement" rows="6" required></textarea>
+      </label>
+      <label>Testcase Inputs (JSON array of strings):
+        <textarea id="adminTcIn" rows="3" placeholder='["1 2", "3 4"]' required></textarea>
+      </label>
+      <label>Testcase Outputs (JSON array of strings):
+        <textarea id="adminTcOut" rows="3" placeholder='["3", "7"]' required></textarea>
+      </label>
+      <label>Sample Inputs (JSON array, optional):
+        <textarea id="adminSampleIn" rows="2" placeholder='["1 2"]'></textarea>
+      </label>
+      <label>Sample Outputs (JSON array, optional):
+        <textarea id="adminSampleOut" rows="2" placeholder='["3"]'></textarea>
+      </label>
+      <button type="submit" id="adminSaveBtn">Add Problem</button>
+      <button type="button" id="adminCancelEditBtn" class="hidden">Cancel Edit</button>
+    </form>
+    <pre id="adminOutput"></pre>
+  </section>
+
+  <!-- MATCHMAKING -->
+  <section id="matchmakingSection" class="hidden">
+    <h2>Matchmaking</h2>
+    <p>
+      User: <strong id="meUsername"></strong> |
+      user_id: <strong id="meUserId"></strong> |
+      score: <strong id="meScore"></strong>
+    </p>
+    <button id="joinQueueBtn">Join Matchmaking</button>
+    <button id="leaveQueueBtn" disabled>Leave Matchmaking</button>
+    <button id="logoutBtn">Logout</button>
+    <div id="queueStatus"></div>
+
+    <hr />
+    <h3>Custom Room</h3>
+    <button id="createCustomRoomBtn">Create Custom Room</button>
+    <div style="margin-top: 8px;">
+      <input id="customRoomIdInput" type="text" placeholder="Enter room_id" />
+      <button id="joinCustomRoomBtn">Join Custom Room</button>
+    </div>
+    <div id="customRoomStatus"></div>
+
+    <hr />
+    <h3>Profile</h3>
+    <button type="button" id="viewMyProfileBtn">View My Profile</button>
+    <div style="margin-top: 8px;">
+      <input id="lookupUserIdInput" type="text" placeholder="Enter user_id" />
+      <button type="button" id="lookupProfileBtn">Lookup Profile</button>
+    </div>
+    <pre id="profileOutput">-</pre>
+  </section>
+
+  <!-- ROOM -->
+  <section id="roomSection" class="hidden">
+    <h2>Room: <span id="roomId">-</span></h2>
+    <p>
+      Room Status: <strong id="roomStatus">-</strong> |
+      Time Remaining: <strong id="timeRemaining">-</strong>
+    </p>
+    <div class="row">
+      <div class="col">
+        <strong>Player 1:</strong> <span id="p1Id">-</span><br />
+        <strong>Score:</strong> <span id="p1Score">0</span>
+      </div>
+      <div class="col">
+        <strong>Player 2:</strong> <span id="p2Id">-</span><br />
+        <strong>Score:</strong> <span id="p2Score">0</span>
+      </div>
+    </div>
+
+    <hr />
+    <h3>Problems</h3>
+    <div id="problemNav" class="problem-nav"></div>
+    <div id="problemsList">No problems loaded yet.</div>
+
+    <hr />
+    <h3>Submit Code</h3>
+    <form id="submitForm">
+      <label>
+        Problem:
+        <select id="problemSelect"></select>
+      </label>
+      <label>
+        Language:
+        <select id="languageSelect">
+          <option value="python">python</option>
+          <option value="cpp">cpp</option>
+          <option value="c">c</option>
+          <option value="java">java</option>
+          <option value="javascript">javascript</option>
+        </select>
+      </label>
+      <label>
+        Code:
+        <textarea id="codeInput" rows="12" placeholder="Write your solution here..."></textarea>
+      </label>
+      <button type="button" id="runBtn">Run Samples</button>
+      <button type="button" id="formatBtn">Auto Format</button>
+      <button type="submit" id="submitBtn">Submit Code</button>
+      <button type="button" id="leaveRoomBtn">Disconnect / Back</button>
+    </form>
+
+    <h3>Last Event / Result</h3>
+    <pre id="lastEvent">-</pre>
+
+    <hr />
+    <h3>Chat</h3>
+    <pre id="chatMessages">No messages yet.</pre>
+    <form id="chatForm">
+      <input id="chatInput" type="text" placeholder="Type message..." size="50" />
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <!-- LOG -->
+  <section>
+    <h2>Event Log</h2>
+    <button id="clearLogBtn">Clear Log</button>
+    <pre id="log"></pre>
+  </section>
+
+  <script src="app.js?v=5"></script>
+</body>
+</html>
