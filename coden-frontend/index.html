@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="CODEN: one-on-one competitive coding duels." />
+  <title>CODEN</title>
+  <link rel="icon" href="logo.jpg" />
+  <script>
+    (function () {
+      var t;
+      try { t = localStorage.getItem("coden-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = "dark";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@300;400;500;600&family=Barlow:wght@300;400;500;600&family=Cinzel:wght@500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/python/python.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/clike/clike.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/javascript/javascript.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/closebrackets.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/matchbrackets.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script defer src="config.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body data-view="home">
+
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="CODEN home">
+      <span class="brand-mark"><img id="logoImg" src="logo.jpg" alt="" /></span>
+      <span class="brand-name">CODEN</span>
+    </a>
+    <nav>
+      <a href="#play" id="navPlay">Play</a>
+      <a href="#admin" id="navAdmin" hidden>Problems</a>
+      <a href="#about" id="navAbout">About</a>
+      <button type="button" class="link" id="logoutBtn" hidden>Log out</button>
+      <button type="button" class="theme-btn" id="themeBtn" aria-label="Switch theme"><span class="theme-glyph" aria-hidden="true"></span></button>
+    </nav>
+  </header>
+
+  <!-- LANDING -->
+  <main class="view" id="view-home">
+    <canvas id="atmosphere" aria-hidden="true"></canvas>
+    <div class="compass" aria-hidden="true"><div class="compass-strip" id="compassStrip"></div></div>
+    <div id="stage" role="img" aria-label="A floating runestone carved with code symbols. Drag to turn it."></div>
+    <div class="title-block">
+      <h1 class="wordmark">CODEN</h1>
+      <p class="tagline">Two coders enter. The faster mind takes the rating.</p>
+      <ul class="menu" id="titleMenu">
+        <li><button type="button" data-go="play">Enter the arena</button></li>
+        <li><button type="button" data-go="register">Forge an account</button></li>
+        <li><button type="button" data-go="about">About</button></li>
+      </ul>
+    </div>
+  </main>
+
+  <!-- AUTH -->
+  <main class="view page narrow" id="view-auth">
+    <div class="tabs" role="tablist" id="authTabs">
+      <button type="button" role="tab" data-tab="login" aria-selected="true">Sign in</button>
+      <button type="button" role="tab" data-tab="register" aria-selected="false">Create account</button>
+      <button type="button" role="tab" data-tab="admin" aria-selected="false">Admin</button>
+    </div>
+
+    <form id="loginForm" class="form" data-panel="login">
+      <label>Username<input id="loginUsername" autocomplete="username" required /></label>
+      <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required /></label>
+      <button type="submit" class="btn solid">Sign in</button>
+    </form>
+    <form id="registerForm" class="form" data-panel="register" hidden>
+      <label>Username<input id="regUsername" autocomplete="username" required /></label>
+      <label>Email<input id="regEmail" type="email" autocomplete="email" required /></label>
+      <label>Password<input id="regPassword" type="password" autocomplete="new-password" required /></label>
+      <button type="submit" class="btn solid">Create account</button>
+    </form>
+    <form id="adminLoginForm" class="form" data-panel="admin" hidden>
+      <label>Admin username<input id="adminUsername" autocomplete="username" required /></label>
+      <label>Admin password<input id="adminPassword" type="password" autocomplete="current-password" required /></label>
+      <button type="submit" class="btn solid">Sign in as admin</button>
+    </form>
+    <p class="form-msg" id="authMsg" role="alert"></p>
+  </main>
+
+  <!-- LOBBY -->
+  <main class="view page" id="view-lobby">
+    <div class="lobby-head">
+      <h2 id="meUsername">-</h2>
+      <p>Rating <strong id="meScore">0</strong></p>
+    </div>
+
+    <div class="lobby-grid">
+      <section class="panel feature">
+        <h3>Ranked duel</h3>
+        <p>Get matched with an opponent. Your rating is on the line.</p>
+        <div class="queue" id="queueBox" data-state="idle">
+          <span class="sigil" aria-hidden="true"></span>
+          <p id="queueStatus" role="status">Ready when you are.</p>
+          <p class="queue-time" id="queueTime"></p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn solid" id="joinQueueBtn">Find a match</button>
+          <button type="button" class="btn" id="leaveQueueBtn" disabled>Leave queue</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h3>Custom room</h3>
+        <p>Play a friend. Create a room and send them the code.</p>
+        <button type="button" class="btn" id="createCustomRoomBtn">Create room</button>
+        <form class="inline" id="joinRoomForm">
+          <input id="customRoomIdInput" placeholder="Room code" aria-label="Room code" />
+          <button type="submit" class="btn" id="joinCustomRoomBtn">Join room</button>
+        </form>
+        <p class="form-msg" id="customRoomStatus" role="alert"></p>
+      </section>
+
+      <section class="panel">
+        <h3>Profiles</h3>
+        <button type="button" class="btn" id="viewMyProfileBtn">View my profile</button>
+        <form class="inline" id="lookupForm">
+          <input id="lookupUserIdInput" placeholder="Player ID" aria-label="Player ID" />
+          <button type="submit" class="btn" id="lookupProfileBtn">Look up</button>
+        </form>
+        <div id="profileOutput" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ARENA -->
+  <main class="view" id="view-arena">
+    <div class="matchbar">
+      <div class="player" id="p1Box">
+        <button type="button" class="player-name" id="p1Name">-</button>
+        <span class="player-score"><span id="p1Score">0</span> pts</span>
+      </div>
+      <div class="clock">
+        <span id="timeRemaining">-</span>
+        <span class="status" id="roomStatus">-</span>
+      </div>
+      <div class="player right" id="p2Box">
+        <button type="button" class="player-name" id="p2Name">-</button>
+        <span class="player-score"><span id="p2Score">0</span> pts</span>
+      </div>
+    </div>
+
+    <div class="banner" id="connBanner" hidden role="alert">
+      <span id="connText"></span>
+      <button type="button" class="btn small solid" id="reconnectBtn">Reconnect</button>
+    </div>
+    <div class="banner" id="waitBanner" hidden>
+      <span>Waiting for your opponent. Room code <code id="roomId">-</code></span>
+      <button type="button" class="btn small" id="copyRoomBtn">Copy code</button>
+    </div>
+
+    <div class="workspace" id="workspace">
+      <section class="pane left">
+        <div class="pane-tabs" role="tablist" id="leftTabs">
+          <button type="button" role="tab" data-tab="problem" aria-selected="true">Problem</button>
+          <button type="button" role="tab" data-tab="chat" aria-selected="false">Chat <span class="badge" id="chatBadge" hidden></span></button>
+        </div>
+        <div class="pane-body" data-panel="problem">
+          <div id="problemNav" class="problem-nav"></div>
+          <div id="problemsList">No problems loaded yet.</div>
+        </div>
+        <div class="pane-body chat" data-panel="chat" hidden>
+          <ol id="chatMessages" aria-live="polite"></ol>
+          <form id="chatForm" class="inline">
+            <input id="chatInput" placeholder="Message your opponent" aria-label="Message" autocomplete="off" />
+            <button type="submit" class="btn">Send</button>
+          </form>
+        </div>
+      </section>
+
+      <div class="split vertical" id="splitV" role="separator" aria-orientation="vertical" aria-label="Resize problem panel" tabindex="0"></div>
+
+      <form class="pane right" id="submitForm">
+        <div class="toolbar">
+          <select id="problemSelect" aria-label="Problem"></select>
+          <select id="languageSelect" aria-label="Language">
+            <option value="python">Python</option>
+            <option value="cpp">C++</option>
+            <option value="c">C</option>
+            <option value="java">Java</option>
+            <option value="javascript">JavaScript</option>
+          </select>
+          <button type="button" class="btn small ghost" id="formatBtn">Format</button>
+          <button type="button" class="btn small ghost" id="leaveRoomBtn">Leave match</button>
+        </div>
+        <div class="editor"><textarea id="codeInput" aria-label="Code" placeholder="Write your solution here"></textarea></div>
+        <div class="split horizontal" id="splitH" role="separator" aria-orientation="horizontal" aria-label="Resize results panel" tabindex="0"></div>
+        <div class="console" id="console">
+          <div class="console-bar">
+            <strong>Results</strong>
+            <span class="console-actions">
+              <button type="button" class="btn small" id="runBtn">Run samples</button>
+              <button type="submit" class="btn small solid" id="submitBtn">Submit</button>
+            </span>
+          </div>
+          <div class="console-body" id="lastEvent" aria-live="polite"></div>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <!-- ADMIN -->
+  <main class="view page" id="view-admin">
+    <div class="lobby-head">
+      <h2>Problems</h2>
+      <p>Signed in as <strong id="adminUserLabel">-</strong></p>
+      <span class="actions">
+        <button type="button" class="btn small" id="adminRefreshBtn">Refresh</button>
+        <button type="button" class="btn small" id="adminLogoutBtn">Log out admin</button>
+      </span>
+    </div>
+    <div class="admin-grid">
+      <div id="adminProblemsList" class="admin-list">No problems loaded.</div>
+      <form id="adminProblemForm" class="form panel">
+        <h3 id="adminFormTitle">Add problem</h3>
+        <input type="hidden" id="adminEditProblemId" />
+        <div class="two">
+          <label>Difficulty
+            <select id="adminDifficulty">
+              <option value="easy">Easy</option><option value="medium">Medium</option>
+              <option value="hard">Hard</option><option value="expert">Expert</option>
+            </select>
+          </label>
+          <label>Weight<input id="adminWeight" type="number" step="0.1" value="1.0" required /></label>
+        </div>
+        <label>Statement (Markdown)<textarea id="adminStatement" rows="8" required></textarea></label>
+        <label>Test inputs (JSON array of strings)<textarea id="adminTcIn" class="mono" rows="3" placeholder='["1 2", "3 4"]' required></textarea></label>
+        <label>Test outputs (JSON array of strings)<textarea id="adminTcOut" class="mono" rows="3" placeholder='["3", "7"]' required></textarea></label>
+        <div class="two">
+          <label>Sample inputs (optional)<textarea id="adminSampleIn" class="mono" rows="2" placeholder='["1 2"]'></textarea></label>
+          <label>Sample outputs (optional)<textarea id="adminSampleOut" class="mono" rows="2" placeholder='["3"]'></textarea></label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn solid" id="adminSaveBtn">Add problem</button>
+          <button type="button" class="btn" id="adminCancelEditBtn" hidden>Cancel edit</button>
+        </div>
+        <p class="form-msg" id="adminOutput" role="alert"></p>
+      </form>
+    </div>
+  </main>
+
+  <!-- ABOUT -->
+  <main class="view page narrow about" id="view-about">
+    <h2>About</h2>
+    <p>Built by Shreyas Vakkiyel</p>
+    <a href="https://portfolio.shreyasvakkiyel.me" target="_blank" rel="noopener">portfolio.shreyasvakkiyel.me</a>
+  </main>
+
+  <div class="calculating-overlay" id="calculatingOverlay" hidden role="status" aria-live="polite">
+    <span class="sigil" aria-hidden="true"></span>
+    <h2>Calculating Results</h2>
+    <p>Finalizing scores and determining the winner…</p>
+  </div>
+
+  <dialog id="resultDialog" aria-labelledby="resultTitle">
+    <p class="result-reason" id="resultReason"></p>
+    <h2 id="resultTitle"></h2>
+    <p class="result-winner" id="resultWinner"></p>
+    <table id="resultTable"></table>
+    <div class="actions">
+      <button type="button" class="btn solid" id="resultLobbyBtn">Back to lobby</button>
+      <button type="button" class="btn" id="resultStayBtn">Review my code</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmDialog">
+    <p id="confirmText"></p>
+    <div class="actions">
+      <button type="button" class="btn solid" id="confirmYes">Yes</button>
+      <button type="button" class="btn" id="confirmNo">Cancel</button>
+    </div>
+  </dialog>
+
+  <div id="toasts" aria-live="polite"></div>
+</body>
+</html>

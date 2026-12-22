@@ -3,6 +3,7 @@ import json
 from api.websockets.managers import manager
 from utils.redis_apis import createRoom
 from utils.general import generate_jwt_token
+from core.database import PLAYER_STATUS_IDLE, get_player_status
 
 r = redis.Redis(host='localhost', port=6379, decode_responses=True)
 
@@ -18,6 +19,11 @@ async def listen_to_matches():
             parsed_data = json.loads(s=raw_data)
             player1_id = parsed_data["player1_id"]
             player2_id = parsed_data["player2_id"]
+
+            p1_status = await get_player_status(player1_id)
+            p2_status = await get_player_status(player2_id)
+            if p1_status != PLAYER_STATUS_IDLE or p2_status != PLAYER_STATUS_IDLE:
+                continue
 
             
             room_details = await createRoom(player1_id=player1_id, player2_id=player2_id)
