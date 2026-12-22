@@ -250,7 +250,7 @@ Players can invoke two execution modes over the room WebSocket:
 
 ```mermaid
 flowchart LR
-    CLIENT["Player Browser\nCodeMirror Editor"] -->|WS {type:'run'|'submit',\nproblem_id, language, code}| ROUTE["WS /rooms\nroutes.py"]
+    CLIENT["Player Browser\nCodeMirror Editor"] -->|"WS {type: run / submit,\nproblem_id, language, code}"| ROUTE["WS /rooms\nroutes.py"]
     ROUTE -->|type == 'run'| RUN["run_sample_code()\nworkers/judge.py"]
     ROUTE -->|type == 'submit'| JUDGE["judge_submission()\nworkers/judge.py"]
 
