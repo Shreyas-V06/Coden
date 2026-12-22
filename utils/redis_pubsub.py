@@ -1,42 +1,60 @@
-import redis.asyncio as redis
-import json 
+import asyncio
+import json
 from api.websockets.managers import manager
 from utils.redis_apis import createRoom
 from utils.general import generate_jwt_token
 from core.database import PLAYER_STATUS_IDLE, get_player_status
-from core.redis import redis_client as r
+from core.redis import redis_client as r, create_redis_client
 
 async def listen_to_matches():
-    pubsub = r.pubsub()
-    await pubsub.subscribe("coden:matches")
-
-    async for message in pubsub.listen():
-        if message["type"] != "message":
-            continue
+    while True:
+        sub = create_redis_client()
+        pubsub = sub.pubsub()
         try:
-            raw_data = message["data"]
-            parsed_data = json.loads(s=raw_data)
-            player1_id = parsed_data["player1_id"]
-            player2_id = parsed_data["player2_id"]
+            await pubsub.subscribe("coden:matches")
+            async for message in pubsub.listen():
+                if message["type"] != "message":
+                    continue
+                try:
+                    raw_data = message["data"]
+                    parsed_data = json.loads(s=raw_data)
+                    player1_id = parsed_data["player1_id"]
+                    player2_id = parsed_data["player2_id"]
 
-            p1_status = await get_player_status(player1_id)
-            p2_status = await get_player_status(player2_id)
-            if p1_status != PLAYER_STATUS_IDLE or p2_status != PLAYER_STATUS_IDLE:
-                continue
+                    p1_status = await get_player_status(player1_id)
+                    p2_status = await get_player_status(player2_id)
+                    if p1_status != PLAYER_STATUS_IDLE or p2_status != PLAYER_STATUS_IDLE:
+                        continue
 
-            
-            room_details = await createRoom(player1_id=player1_id, player2_id=player2_id)
-            print("Match Recieved")
-            await manager.notify(
-                player1_id=player1_id,
-                player2_id=player2_id,
-                room_id=room_details["room_id"],
-                player1_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player1_id}),
-                player2_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player2_id}),
-            )
-            
+                    room_details = await createRoom(player1_id=player1_id, player2_id=player2_id)
+                    print("Match Recieved")
+                    await manager.notify(
+                        player1_id=player1_id,
+                        player2_id=player2_id,
+                        room_id=room_details["room_id"],
+                        player1_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player1_id}),
+                        player2_token=generate_jwt_token({"room_id":room_details["room_id"],"userid":player2_id}),
+                    )
+                except Exception as exc:
+                    print("listen_to_matches error:", exc)
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
-            print("listen_to_matches error:", exc)
+            print(f"Match listener disconnected: {exc}. Reconnecting...")
+            await asyncio.sleep(1)
+        finally:
+            try:
+                await pubsub.unsubscribe("coden:matches")
+            except Exception:
+                pass
+            try:
+                await pubsub.aclose()
+            except Exception:
+                pass
+            try:
+                await sub.aclose()
+            except Exception:
+                pass
 
 async def publish_match(matchup:dict):
     payload = json.dumps(obj=matchup)

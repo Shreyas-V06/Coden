@@ -1115,14 +1115,19 @@ async function endMatch(data) {
     const row = (cells, tag = "td") => { const tr = el("tr"); cells.forEach((c) => tr.append(el(tag, "", c))); return tr; };
     table.replaceChildren(row(["Player", "Match points", "ELO", "Change"], "th"));
     players.forEach((id) => {
-      const before = current.before[id];
-      const now = after[id];
+      const eloEntry = data.elo?.[id];
+      const matchPts = data.scores?.[id] ?? roomState?.scores?.[id] ?? 0;
+      const before = typeof eloEntry?.old === "number" ? eloEntry.old : current.before[id];
+      const now = typeof eloEntry?.new === "number" ? eloEntry.new : after[id];
       let change = "Updating";
-      if (now !== undefined) {
+      if (typeof eloEntry?.delta === "number") {
+        const d = eloEntry.delta;
+        change = d === 0 ? "No change" : `${d > 0 ? "▲ +" : "▼ −"}${Math.abs(d).toFixed(2)}`;
+      } else if (now !== undefined) {
         const diff = typeof before === "number" && typeof now === "number" ? now - before : null;
-        change = diff === null ? "Unavailable" : diff === 0 ? "No change yet" : `${diff > 0 ? "▲ +" : "▼ −"}${Math.abs(diff)}`;
+        change = diff === null ? "Unavailable" : diff === 0 ? "No change yet" : `${diff > 0 ? "▲ +" : "▼ −"}${Math.abs(diff).toFixed(2)}`;
       }
-      const tr = row([nameOf(id), String(roomState?.scores?.[id] ?? 0), String(now ?? before ?? "-"), change]);
+      const tr = row([nameOf(id), String(matchPts), String(now ?? before ?? "-"), change]);
       if (id === winner) tr.className = "winner";
       table.appendChild(tr);
     });
@@ -1130,6 +1135,12 @@ async function endMatch(data) {
   draw({});
   if ($("confirmDialog").open) $("confirmNo").click();
   $("resultDialog").showModal();
+
+  // Only poll profiles if the GAME_OVER payload didn't already include final ELO.
+  if (data.elo && typeof data.elo[currentUser?.userid]?.new === "number") {
+    $("meScore").textContent = data.elo[currentUser.userid].new;
+    return;
+  }
 
   // The server may update ratings a moment after the match ends, so check a few times.
   for (const wait of [700, 1800, 3500]) {

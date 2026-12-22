@@ -79,40 +79,55 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 async def _listen_to_room(room_id: str, manager):
-        r = create_redis_client()
-        channel = f"coden:rooms:{room_id}"
-        pubsub = r.pubsub()
+    channel = f"coden:rooms:{room_id}"
+    print(f"Listening to room: {room_id}")
 
-        try:
-            await pubsub.subscribe(channel)
-            print(f"Listening to room: {room_id}")
-            async for message in pubsub.listen():
-                if message["type"] != "message":
-                    continue
+    try:
+        while True:
+            r = create_redis_client()
+            pubsub = r.pubsub()
+            try:
+                await pubsub.subscribe(channel)
+                async for message in pubsub.listen():
+                    if message["type"] != "message":
+                        continue
+                    try:
+                        raw_data = message["data"]
+                        parsed_data = json.loads(s=raw_data)
+                        print(f"Room {room_id} received: {parsed_data}")
+
+                        await manager.notify_room(
+                            room_id=room_id,
+                            message=parsed_data,
+                        )
+                        if parsed_data.get("type") in ("GAME_OVER", "OPPONENT_TIMEOUT"):
+                            return
+                    except Exception as exc:
+                        print(f"listen_to_room error ({room_id}):", exc)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"Room listener disconnected ({room_id}): {exc}. Reconnecting...")
+                if room_id not in manager.connections:
+                    return
+                await asyncio.sleep(1)
+            finally:
                 try:
-                    raw_data = message["data"]
-                    parsed_data = json.loads(s=raw_data)
-                    print(f"Room {room_id} received: {parsed_data}")
-
-                    await manager.notify_room(
-                        room_id=room_id,
-                        message=parsed_data
-                    )
-
-                except Exception as exc:
-                    print(f"listen_to_room error ({room_id}):", exc)
-
-        except asyncio.CancelledError:
-            raise
-
-        except Exception as exc:
-            print(f"Room listener failed ({room_id}):", exc)
-
-        finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.aclose()
-            await r.aclose()
-            print(f"Stopped listening to room: {room_id}")
+                    await pubsub.unsubscribe(channel)
+                except Exception:
+                    pass
+                try:
+                    await pubsub.aclose()
+                except Exception:
+                    pass
+                try:
+                    await r.aclose()
+                except Exception:
+                    pass
+    except asyncio.CancelledError:
+        raise
+    finally:
+        print(f"Stopped listening to room: {room_id}")
 
 class GameManager:
     def __init__(self):
