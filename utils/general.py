@@ -4,18 +4,16 @@ import secrets
 import jwt
 from dotenv import load_dotenv
 load_dotenv()
-import redis.asyncio as redis
-import json
 from core.database import get_db
+from core.redis import redis_client as r
 
 SECRET_KEY = os.getenv(key="SECRET_KEY")
 ALGORITHM = os.getenv(key="ALGORITHM", default="HS256")
 
-CHARACTER_SET = "abcdefghjkmnopqrstuvwxyz23456789"
-UID_SHORT_LENGTH = 6
+import json
 UID_LONG_LENGTH = 10
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+UID_SHORT_LENGTH = 6
+CHARACTER_SET = "abcdefghjkmnopqrstuvwxyz23456789"
 
 async def _fetch_problem(problem_id: str):
     db = get_db()

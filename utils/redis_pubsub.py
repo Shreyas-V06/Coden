@@ -4,8 +4,7 @@ from api.websockets.managers import manager
 from utils.redis_apis import createRoom
 from utils.general import generate_jwt_token
 from core.database import PLAYER_STATUS_IDLE, get_player_status
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+from core.redis import redis_client as r
 
 async def listen_to_matches():
     pubsub = r.pubsub()

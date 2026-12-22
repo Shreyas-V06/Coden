@@ -1,11 +1,8 @@
-import redis.asyncio as redis
 import json
 import time
-from fastapi import HTTPException, status
 from utils.general import generate_room_id
 from utils.problem import get_problems_by_difficulty
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+from core.redis import redis_client as r, ROOM_TTL_SECONDS
 
 metadata_key = "coden:queue:metadata"
 queue_key = "coden:queue"
@@ -75,7 +72,7 @@ async def createRoom(
 
 
     redis_key = f"{rooms_key_prefix}:{room_id}"
-    await r.set(redis_key, json.dumps(room_data))
+    await r.set(redis_key, json.dumps(room_data), ex=ROOM_TTL_SECONDS)
 
 
     return {
@@ -129,7 +126,13 @@ if room["problems"] then
     end
 end
 
+local ttl = redis.call("TTL", room_key)
 redis.call("SET", room_key, cjson.encode(room))
+if ttl > 0 then
+    redis.call("EXPIRE", room_key, ttl)
+else
+    redis.call("EXPIRE", room_key, """ + str(ROOM_TTL_SECONDS) + """)
+end
 return {"OK", cjson.encode(room)}
 """
 
@@ -156,5 +159,11 @@ async def updateRoomDetails(room_id:str,updates:dict):
         return
     room_data = json.loads(data)
     room_data.update(updates)
-    await r.set(redis_key, json.dumps(room_data))
+    ttl = await r.ttl(redis_key)
+    await r.set(redis_key, json.dumps(room_data), ex=ttl if ttl > 0 else ROOM_TTL_SECONDS)
+
+
+async def deleteRoom(room_id: str):
+    redis_key = f"{rooms_key_prefix}:{room_id}"
+    await r.delete(redis_key)
     

@@ -1,7 +1,5 @@
 import os
-import redis.asyncio as redis 
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+from core.redis import redis_client as r, ROOM_TTL_SECONDS
 
 MATCH_LENGTH = 10  # Minutes
 
@@ -111,7 +109,13 @@ for _, problem in ipairs(room["problems"]) do
     end
 end
 
+local ttl = redis.call("TTL", room_key)
 redis.call("SET", room_key, cjson.encode(room))
+if ttl > 0 then
+    redis.call("EXPIRE", room_key, ttl)
+else
+    redis.call("EXPIRE", room_key, """ + str(ROOM_TTL_SECONDS) + """)
+end
 
 return {
     1,

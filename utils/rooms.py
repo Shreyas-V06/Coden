@@ -1,12 +1,10 @@
 import json
 import time
-import redis.asyncio as redis
-from utils.redis_apis import getRoomDetails,ROOM_STATUS_LIVE,ROOM_STATUS_WAITING
+from utils.redis_apis import getRoomDetails, deleteRoom, ROOM_STATUS_LIVE, ROOM_STATUS_WAITING
 from core.database import PLAYER_STATUS_IDLE, set_players_status
+from core.redis import redis_client as r, ROOM_TTL_SECONDS, ENDED_ROOM_TTL_SECONDS
 from utils.elo import update_elo_for_room
 import asyncio
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
 
 async def publish_room_event(room_id:str,payload:dict):
     event_payload = json.dumps(obj=payload)
@@ -41,7 +39,13 @@ local entry = {
 }
 
 table.insert(room["messages"], entry)
+local ttl = redis.call("TTL", room_key)
 redis.call("SET", room_key, cjson.encode(room))
+if ttl > 0 then
+    redis.call("EXPIRE", room_key, ttl)
+else
+    redis.call("EXPIRE", room_key, """ + str(ROOM_TTL_SECONDS) + """)
+end
 return cjson.encode(entry)
 """)
 
@@ -92,6 +96,7 @@ room["status"] = "ENDED"
 room["ended_at"] = current_time
 
 redis.call("SET", room_key, cjson.encode(room))
+redis.call("EXPIRE", room_key, """ + str(ENDED_ROOM_TTL_SECONDS) + """)
 
 return 1
 """)
@@ -128,6 +133,7 @@ room["forfeited_by"] = forfeited_by
 room["winner"] = winner
 
 redis.call("SET", room_key, cjson.encode(room))
+redis.call("EXPIRE", room_key, """ + str(ENDED_ROOM_TTL_SECONDS) + """)
 return {1, previous_status, cjson.encode(room)}
 """)
 
@@ -165,6 +171,7 @@ async def forfeit_room(room_id: str, forfeited_by: str, reason: str = "HEARTBEAT
         payload.update(elo_summary)
 
     await publish_room_event(room_id, payload)
+    await deleteRoom(room_id)
     return True
 
 
@@ -189,6 +196,7 @@ room["end_reason"] = "ALL_SOLVED"
 room["winner"] = winner_id
 
 redis.call("SET", room_key, cjson.encode(room))
+redis.call("EXPIRE", room_key, """ + str(ENDED_ROOM_TTL_SECONDS) + """)
 return {1, cjson.encode(room)}
 """)
 
@@ -219,6 +227,7 @@ async def finish_room_all_solved(room_id: str, winner_id: str) -> bool:
         payload.update(elo_summary)
 
     await publish_room_event(room_id, payload)
+    await deleteRoom(room_id)
     return True
 
 
@@ -272,6 +281,7 @@ async def room_timer(room_id: str):
                 room_id,
                 payload,
             )
+            await deleteRoom(room_id)
 
     except asyncio.CancelledError:
         raise
@@ -290,6 +300,7 @@ async def opponent_wait_timer(room_id: str, wait_seconds: int):
                 room_id,
                 {"type": "OPPONENT_TIMEOUT"}
             )
+            await deleteRoom(room_id)
 
     except asyncio.CancelledError:
         raise

@@ -2,7 +2,7 @@ from fastapi import WebSocket, status
 import asyncio
 import json
 from utils.rooms import room_timer
-import redis.asyncio as redis
+from core.redis import create_redis_client
 
 class ConnectionManager:
     def __init__(self):
@@ -79,7 +79,7 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 async def _listen_to_room(room_id: str, manager):
-        r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        r = create_redis_client()
         channel = f"coden:rooms:{room_id}"
         pubsub = r.pubsub()
 
@@ -111,6 +111,7 @@ async def _listen_to_room(room_id: str, manager):
         finally:
             await pubsub.unsubscribe(channel)
             await pubsub.aclose()
+            await r.aclose()
             print(f"Stopped listening to room: {room_id}")
 
 class GameManager:

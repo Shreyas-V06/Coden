@@ -19,9 +19,7 @@ from core.database import (
     claim_player_for_game,
 )
 from workers.judge import judge_submission, run_sample_code
-import redis.asyncio as redis
-
-r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+from core.redis import redis_client as r, ROOM_TTL_SECONDS
 router = APIRouter()
 
 HEARTBEAT_INTERVAL: float = 50.0
@@ -152,7 +150,13 @@ elseif room.status == "WAITING" and players_joined == 2 then
     event = "MATCH_STARTED"
 end
 
+local ttl = redis.call("TTL", KEYS[1])
 redis.call("SET", KEYS[1], cjson.encode(room))
+if ttl > 0 then
+    redis.call("EXPIRE", KEYS[1], ttl)
+else
+    redis.call("EXPIRE", KEYS[1], """ + str(ROOM_TTL_SECONDS) + """)
+end
 
 return {
     event,
