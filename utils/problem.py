@@ -14,8 +14,8 @@ async def get_problems_by_difficulty() -> list[str]:
     for difficulty in DIFFICULTY_ORDER:
         pipeline = [
             {"$match": {"difficulty": difficulty}},
+            {"$sample": {"size": 1}},
             {"$project": {"_id": 0, "problem_id": 1}},
-            {"$limit": 1},
         ]
         problems = await db.problems.aggregate(pipeline=pipeline).to_list(length=1)
 

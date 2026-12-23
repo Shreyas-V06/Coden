@@ -101,6 +101,7 @@ async def _listen_to_room(room_id: str, manager):
                             message=parsed_data,
                         )
                         if parsed_data.get("type") in ("GAME_OVER", "OPPONENT_TIMEOUT"):
+                            manager.cancel_room_disconnect_timers(room_id)
                             return
                     except Exception as exc:
                         print(f"listen_to_room error ({room_id}):", exc)
@@ -134,6 +135,7 @@ class GameManager:
         self.connections: dict[str, dict[str, WebSocket]] = {}
         self.room_listeners: dict[str, asyncio.Task] = {}
         self.room_timers: dict[str, asyncio.Task] = {}
+        self.disconnect_timers: dict[tuple[str, str], asyncio.Task] = {}
 
     async def connect(self, player_id: str, room_id: str, websocket: WebSocket):
         await websocket.accept()
@@ -157,19 +159,59 @@ class GameManager:
                 pass
             
 
-    def disconnect(self, player_id: str, room_id: str, websocket: WebSocket | None = None):
+    def has_active_connection(self, room_id: str, player_id: str) -> bool:
+        room = self.connections.get(room_id)
+        return bool(room and player_id in room)
+
+    def _cleanup_disconnect_timer(self, key: tuple[str, str], task: asyncio.Task):
+        if self.disconnect_timers.get(key) is task:
+            self.disconnect_timers.pop(key, None)
+
+    def cancel_disconnect_timer(self, room_id: str, player_id: str):
+        key = (room_id, player_id)
+        task = self.disconnect_timers.pop(key, None)
+        if task and not task.done():
+            task.cancel()
+
+    def cancel_room_disconnect_timers(self, room_id: str):
+        keys = [k for k in list(self.disconnect_timers.keys()) if k[0] == room_id]
+        for key in keys:
+            task = self.disconnect_timers.pop(key, None)
+            if task and not task.done():
+                task.cancel()
+
+    def start_disconnect_timer(self, room_id: str, player_id: str, delay: float, on_expire):
+        self.cancel_disconnect_timer(room_id, player_id)
+        key = (room_id, player_id)
+
+        async def _runner():
+            try:
+                await asyncio.sleep(delay)
+                if self.has_active_connection(room_id, player_id):
+                    return
+                await on_expire()
+            except asyncio.CancelledError:
+                raise
+
+        task = asyncio.create_task(_runner())
+        self.disconnect_timers[key] = task
+        task.add_done_callback(lambda t: self._cleanup_disconnect_timer(key, t))
+
+    def disconnect(self, player_id: str, room_id: str, websocket: WebSocket | None = None) -> bool:
         room = self.connections.get(room_id)
         if room is None:
-            return
+            return False
 
         stored_ws = room.get(player_id)
         if stored_ws is None:
-            return
+            return False
 
         if websocket is None or stored_ws == websocket:
             room.pop(player_id, None)
             if not room:
                 self.connections.pop(room_id, None)
+            return True
+        return False
 
     async def notify_room(
         self,

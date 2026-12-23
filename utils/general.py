@@ -1,6 +1,7 @@
 import os
 import datetime
 import secrets
+import time
 import jwt
 from dotenv import load_dotenv
 load_dotenv()
@@ -53,6 +54,9 @@ def decode_jwt_token(token: str):
     except jwt.PyJWTError:
         return None
 
+MATCH_PLAY_DURATION = 600  # 10 minutes of actual play time
+
+
 async def prepare_payload(room_id: str):
     room_data = await _fetch_room(room_id=room_id)
 
@@ -69,10 +73,15 @@ async def prepare_payload(room_id: str):
             "difficulty": problem_details["difficulty"]
         })
 
+    ends_at = room_data.get("ends_at") or 0
     payload = {
         **room_data,
-        "problems": problems
+        "problems": problems,
+        "server_time": time.time(),
+        "play_duration": MATCH_PLAY_DURATION,
     }
+    if ends_at:
+        payload["starts_at"] = ends_at - MATCH_PLAY_DURATION
 
     return payload
 

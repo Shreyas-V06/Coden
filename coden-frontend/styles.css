@@ -1174,6 +1174,12 @@ body[data-view="arena"] #view-arena {
   font-size: 18px;
 }
 
+.starting-countdown {
+  font: 900 clamp(72px, 16vw, 140px)/1 var(--carve);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+
 .admin-row {
   display: flex;
   align-items: center;

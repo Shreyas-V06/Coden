@@ -15,7 +15,12 @@ let codeEditor = null;
 let match = null;            // { roomId, token, over, leaving, before: {userid: rating} }
 let pending = null;          // { kind: "run"|"submit", timer }
 let calculatingResults = false;
+let matchStarting = false;
+let clockOffsetSec = 0;      // server_time - client_time (in seconds)
+let playDurationSec = 600;   // default 10 minutes
 let queueTimer = null;
+
+const serverNow = () => Date.now() / 1000 + clockOffsetSec;
 let unread = 0;
 const names = new Map();     // userid -> username
 const nameRequests = new Map();
@@ -235,6 +240,44 @@ $("registerForm").addEventListener("submit", (e) => {
   });
 });
 
+const ACTIVE_MATCH_KEY = "coden-active-match";
+const AUTH_TOKEN_KEY = "coden-auth-token";
+
+function saveAuthToken(token) {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch { /* storage blocked */ }
+}
+
+function saveActiveMatch() {
+  if (!match || match.over || !currentUser?.userid) return;
+  try {
+    localStorage.setItem(ACTIVE_MATCH_KEY, JSON.stringify({
+      roomId: match.roomId,
+      token: match.token,
+      userId: currentUser.userid,
+      before: match.before || {},
+    }));
+  } catch { /* storage blocked */ }
+}
+
+function clearActiveMatch() {
+  try { localStorage.removeItem(ACTIVE_MATCH_KEY); } catch { /* storage blocked */ }
+}
+
+function tryResumeMatch() {
+  if (!currentUser?.userid) return false;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(ACTIVE_MATCH_KEY) || "null"); } catch { return false; }
+  if (!saved || saved.userId !== currentUser.userid || !saved.roomId || !saved.token) return false;
+  const payload = decodeJwt(saved.token);
+  if (payload?.exp && payload.exp * 1000 <= Date.now()) { clearActiveMatch(); return false; }
+  connectToRoom(saved.roomId, saved.token, saved.before || {});
+  toast("Reconnected to your active match.");
+  return true;
+}
+
 $("loginForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const body = { username: $("loginUsername").value.trim(), password: $("loginPassword").value };
@@ -242,12 +285,13 @@ $("loginForm").addEventListener("submit", (e) => {
     const { data } = await api("/api/login", { method: "POST", body });
     if (data.success && data.token) {
       authToken = data.token;
+      saveAuthToken(authToken);
       currentUser = decodeJwt(data.token);
       names.set(currentUser?.userid, currentUser?.username);
       $("meUsername").textContent = currentUser?.username ?? "-";
       $("meScore").textContent = currentUser?.score ?? 0;
       $("loginPassword").value = "";
-      go("play");
+      if (!tryResumeMatch()) go("play");
     } else {
       $("authMsg").textContent = errorText(data, "Wrong username or password.");
     }
@@ -257,6 +301,7 @@ $("loginForm").addEventListener("submit", (e) => {
 $("logoutBtn").addEventListener("click", () => {
   stopQueue("Ready when you are.");
   closeRoom();
+  saveAuthToken(null);
   authToken = null;
   currentUser = null;
   names.clear();
@@ -582,14 +627,24 @@ function getEditorMode(lang) {
   return map[lang] || "python";
 }
 
+function setEditorLocked(locked) {
+  $("codeInput").readOnly = locked;
+  if (codeEditor) codeEditor.setOption("readOnly", locked ? "nocursor" : false);
+}
+
 function ensureCodeEditor() {
-  if (codeEditor) { codeEditor.refresh(); return; }
+  if (codeEditor) {
+    setEditorLocked(matchStarting || calculatingResults || !!match?.over);
+    codeEditor.refresh();
+    return;
+  }
   if (typeof CodeMirror === "undefined") return;
   codeEditor = CodeMirror.fromTextArea($("codeInput"), {
     mode: getEditorMode($("languageSelect").value),
     lineNumbers: true,
     autoCloseBrackets: true,
     matchBrackets: true,
+    readOnly: matchStarting || calculatingResults || !!match?.over ? "nocursor" : false,
     indentUnit: 4,
     tabSize: 4,
     indentWithTabs: false,
@@ -744,14 +799,36 @@ function finishPending() {
 
 function setJudgeButtons() {
   const open = roomSocket && roomSocket.readyState === WebSocket.OPEN && match && !match.over && !calculatingResults;
-  $("runBtn").disabled = !open || !!pending;
-  $("submitBtn").disabled = !open || !!pending;
+  const canJudge = open && !matchStarting;
+  $("runBtn").disabled = !canJudge || !!pending;
+  $("submitBtn").disabled = !canJudge || !!pending;
   $("chatForm").querySelector("button").disabled = !open;
+}
+
+function showStartingCountdown(secondsLeft) {
+  matchStarting = true;
+  setEditorLocked(true);
+  const overlay = $("startingOverlay");
+  if (overlay) overlay.hidden = false;
+  const count = $("startingCountdown");
+  if (count) count.textContent = String(Math.max(1, secondsLeft));
+  $("roomStatus").textContent = "Starting soon";
+  setJudgeButtons();
+}
+
+function hideStartingCountdown() {
+  matchStarting = false;
+  const overlay = $("startingOverlay");
+  if (overlay) overlay.hidden = true;
+  if (!calculatingResults) setEditorLocked(false);
+  setJudgeButtons();
 }
 
 function showCalculatingResults() {
   if (!match || match.over) return;
+  hideStartingCountdown();
   calculatingResults = true;
+  setEditorLocked(true);
   finishPending();
   $("calculatingOverlay").hidden = false;
   $("roomStatus").textContent = "Calculating results";
@@ -762,11 +839,12 @@ function hideCalculatingResults() {
   calculatingResults = false;
   const overlay = $("calculatingOverlay");
   if (overlay) overlay.hidden = true;
+  if (!matchStarting) setEditorLocked(false);
   setJudgeButtons();
 }
 
 function sendCode(kind) {
-  if (!roomSocket || roomSocket.readyState !== WebSocket.OPEN || match?.over || pending) return;
+  if (!roomSocket || roomSocket.readyState !== WebSocket.OPEN || match?.over || matchStarting || calculatingResults || pending) return;
   const problemId = $("problemSelect").value;
   const language = $("languageSelect").value;
   const code = getCodeValue();
@@ -796,20 +874,46 @@ function stopTimer() {
   $("timeRemaining").classList.remove("low");
 }
 
-function startTimer(endsAtUnix) {
+function formatClock(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function startTimer(endsAtUnix, startsAtUnix, serverTimeUnix) {
   stopTimer();
   if (!endsAtUnix) { $("timeRemaining").textContent = "-"; return; }
+  if (typeof serverTimeUnix === "number" && Number.isFinite(serverTimeUnix)) {
+    clockOffsetSec = serverTimeUnix - Date.now() / 1000;
+  }
+  const startsAt = typeof startsAtUnix === "number" && startsAtUnix > 0
+    ? startsAtUnix
+    : endsAtUnix - playDurationSec;
+
   const update = () => {
-    const remaining = Math.max(0, Math.floor(endsAtUnix - Date.now() / 1000));
-    const secs = String(remaining % 60).padStart(2, "0");
-    $("timeRemaining").textContent = `${Math.floor(remaining / 60)}:${secs}`;
+    const now = serverNow();
+    if (now < startsAt) {
+      const waitSecs = Math.ceil(startsAt - now);
+      $("timeRemaining").textContent = formatClock(playDurationSec);
+      $("timeRemaining").classList.remove("low");
+      showStartingCountdown(waitSecs);
+      return;
+    }
+
+    if (matchStarting) {
+      hideStartingCountdown();
+      setRoomStatus(roomState?.status || "LIVE");
+    }
+
+    const rawRemaining = endsAtUnix - now;
+    const remaining = Math.min(playDurationSec, Math.max(0, Math.ceil(rawRemaining)));
+    $("timeRemaining").textContent = formatClock(remaining);
     $("timeRemaining").classList.toggle("low", remaining > 0 && remaining <= 60);
-    if (remaining <= 0) {
+    if (rawRemaining <= 0) {
       stopTimer();
       showCalculatingResults();
     }
   };
-  timerInterval = setInterval(update, 1000);
+  timerInterval = setInterval(update, 250);
   update();
 }
 
@@ -852,7 +956,10 @@ function renderRoom(data) {
   $("p1Score").textContent = data.scores?.[data.player1] ?? 0;
   $("p2Score").textContent = data.scores?.[data.player2] ?? 0;
   snapshotRatings();
-  if (data.ends_at) startTimer(data.ends_at);
+  if (typeof data.play_duration === "number" && data.play_duration > 0) {
+    playDurationSec = data.play_duration;
+  }
+  if (data.ends_at) startTimer(data.ends_at, data.starts_at, data.server_time);
 
   const problems = Array.isArray(data.problems) ? data.problems : [];
   const select = $("problemSelect");
@@ -961,20 +1068,25 @@ function updateScore(playerId, newScore) {
 
 function closeRoom() {
   stopTimer();
+  hideStartingCountdown();
   hideCalculatingResults();
   finishPending();
+  clearActiveMatch();
   const ws = roomSocket;
   roomSocket = null;
   match = null;
   roomState = null;
+  clockOffsetSec = 0;
+  setEditorLocked(false);
   $("leaveRoomBtn").disabled = false;
   if (ws) ws.close(1000, "User left room");
   if ($("resultDialog").open) $("resultDialog").close();
 }
 
-function connectToRoom(roomId, roomToken) {
+function connectToRoom(roomId, roomToken, initialBefore = {}) {
   closeRoom();
-  match = { roomId, token: roomToken, over: false, before: {} };
+  match = { roomId, token: roomToken, over: false, before: { ...initialBefore } };
+  saveActiveMatch();
   drafts.clear();
   solved.clear();
   draftKey = "";
@@ -1068,10 +1180,17 @@ function openRoomSocket() {
     if (roomSocket !== ws) return;
     roomSocket = null;
     stopTimer();
+    hideStartingCountdown();
     hideCalculatingResults();
     if (finishPending()) showResult(verdictCard("error", "Connection lost", "Your last request got no answer. Reconnect and send it again."));
     setJudgeButtons();
     if (match && !match.over) {
+      if (event.reason && /ended|not found|unauthorized/i.test(event.reason)) {
+        clearActiveMatch();
+        toast(humanize(event.reason), "error");
+        backToLobby();
+        return;
+      }
       $("connText").textContent = `Disconnected from the match${event.reason ? `: ${humanize(event.reason)}` : "."}`;
       $("connBanner").hidden = false;
       $("waitBanner").hidden = true;
@@ -1092,6 +1211,7 @@ async function endMatch(data) {
   if (!match || match.over) return;
   const current = match;
   current.over = true;
+  clearActiveMatch();
   stopTimer();
   hideCalculatingResults();
   finishPending();
@@ -1230,4 +1350,24 @@ resizable($("splitH"), (e) => setConsole($("submitForm").getBoundingClientRect()
 
 addEventListener("beforeunload", (e) => { if (match && !match.over) e.preventDefault(); });
 addEventListener("hashchange", route);
+
+(function restoreSession() {
+  try {
+    const savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!savedToken) return;
+    const payload = decodeJwt(savedToken);
+    if (!payload?.userid || (payload.exp && payload.exp * 1000 <= Date.now())) {
+      saveAuthToken(null);
+      clearActiveMatch();
+      return;
+    }
+    authToken = savedToken;
+    currentUser = payload;
+    names.set(currentUser.userid, currentUser.username);
+    $("meUsername").textContent = currentUser.username ?? "-";
+    $("meScore").textContent = currentUser.score ?? 0;
+    tryResumeMatch();
+  } catch { /* ignore storage errors */ }
+})();
+
 route();

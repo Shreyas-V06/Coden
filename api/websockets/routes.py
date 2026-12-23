@@ -22,8 +22,9 @@ from workers.judge import judge_submission, run_sample_code
 from core.redis import redis_client as r, ROOM_TTL_SECONDS
 router = APIRouter()
 
-HEARTBEAT_INTERVAL: float = 50.0
-HEARTBEAT_TIMEOUT: float  = 50.0
+HEARTBEAT_INTERVAL: float = 25.0
+HEARTBEAT_TIMEOUT: float  = 25.0
+RECONNECT_GRACE_SECONDS: float = 120.0  # 2 minutes to reconnect after disconnect
 OPPONENT_WAIT: float = 45.0
 CUSTOM_OPPONENT_WAIT: float = 30 * 60  # 30 minutes
 
@@ -237,6 +238,7 @@ async def game_socket(websocket:WebSocket, token:str):
             room_id=room_id,
             websocket=websocket
         )
+        gm.cancel_disconnect_timer(room_id, player_id)
 
         gm.start_room_listener(room_id)
         wait_seconds = CUSTOM_OPPONENT_WAIT if room_data.get("is_custom") else OPPONENT_WAIT
@@ -266,6 +268,7 @@ async def game_socket(websocket:WebSocket, token:str):
             room_id=room_id,
             websocket=websocket
         )
+        gm.cancel_disconnect_timer(room_id, player_id)
 
         gm.start_room_listener(room_id)
         payload = await prepare_payload(room_id)
@@ -278,6 +281,7 @@ async def game_socket(websocket:WebSocket, token:str):
             room_id=room_id,
             websocket=websocket
         )
+        gm.cancel_disconnect_timer(room_id, player_id)
 
         payload = await prepare_payload(room_id)
 
@@ -287,16 +291,18 @@ async def game_socket(websocket:WebSocket, token:str):
             message=payload
         )
     pong_event = asyncio.Event()
+    left_gracefully = False
 
-    async def handle_game_heartbeat_timeout():
+    async def handle_disconnect_timeout():
         await forfeit_room(
             room_id=room_id,
             forfeited_by=player_id,
-            reason="HEARTBEAT_TIMEOUT",
+            reason="DISCONNECT_TIMEOUT",
         )
+        await gm.stop_room_timer(room_id)
 
     heartbeat_task = asyncio.create_task(
-        coro=heartbeat(websocket, pong_event, on_timeout=handle_game_heartbeat_timeout)
+        coro=heartbeat(websocket, pong_event)
     )
 
     try:
@@ -355,6 +361,8 @@ async def game_socket(websocket:WebSocket, token:str):
                         },
                     )
             elif message_type in ("leave", "forfeit"):
+                left_gracefully = True
+                gm.cancel_room_disconnect_timers(room_id)
                 await forfeit_room(
                     room_id=room_id,
                     forfeited_by=player_id,
@@ -375,7 +383,14 @@ async def game_socket(websocket:WebSocket, token:str):
 
     finally:
         heartbeat_task.cancel()
-        gm.disconnect(player_id=player_id, room_id=room_id, websocket=websocket)
+        actually_disconnected = gm.disconnect(player_id=player_id, room_id=room_id, websocket=websocket)
+        if actually_disconnected and not left_gracefully:
+            gm.start_disconnect_timer(
+                room_id=room_id,
+                player_id=player_id,
+                delay=RECONNECT_GRACE_SECONDS,
+                on_expire=handle_disconnect_timeout,
+            )
 
 
 

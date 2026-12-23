@@ -262,23 +262,34 @@ async def room_timer(room_id: str):
         if not room_data or room_data["status"] != ROOM_STATUS_LIVE:
             return
 
-        remaining = max(0, room_data["ends_at"] - time.time())
+        ends_at = float(room_data["ends_at"])
+        while True:
+            remaining = ends_at - time.time()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(max(0.05, remaining))
 
-        await asyncio.sleep(remaining)
-
-        ended = await end_room_if_status(
-            room_id=room_id,
-            expected_status=ROOM_STATUS_LIVE,
-        )
+        ended = False
+        for _ in range(5):
+            ended = await end_room_if_status(
+                room_id=room_id,
+                expected_status=ROOM_STATUS_LIVE,
+            )
+            if ended or time.time() > ends_at + 2:
+                break
+            await asyncio.sleep(0.25)
 
         if ended:
             await asyncio.sleep(5)
             final_room = await getRoomDetails(room_id)
             payload = {"type": "GAME_OVER", "reason": "TIME_UP", "room_id": room_id}
             if final_room:
-                elo_summary = await update_elo_for_room(final_room)
-                if elo_summary:
-                    payload.update(elo_summary)
+                try:
+                    elo_summary = await update_elo_for_room(final_room)
+                    if elo_summary:
+                        payload.update(elo_summary)
+                except Exception as exc:
+                    print(f"Elo update failed for room {room_id}:", exc)
             await publish_room_event(
                 room_id,
                 payload,
